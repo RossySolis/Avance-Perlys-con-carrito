@@ -1,0 +1,269 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Footer from '../components/footer.astro';
+import '../styles/estilos.css';
+---
+<Layout>
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css"/>
+
+  <main style="padding-top: 70px;"></main>
+  <main class="productos">
+
+    <!-- Imagen grande horizontal -->
+    <div class="img-container mb-4">
+      <img src="/img/perlys.jpg" alt="Nuestra Empresa" class="img-fluid rounded shadow">
+    </div>
+
+    <!-- Explorar más sección -->
+    <section class="explore py-5" data-aos="fade-up">
+      <h2 class="text-center mb-4">Explore More</h2>
+
+      <div class="tabs text-center mb-4">
+        <button class="active btn btn-outline-primary mx-1">Poleras</button>
+        <a href="productos.html"><button class="btn btn-outline-primary mx-1">Casacas</button></a>
+        <button class="btn btn-outline-primary mx-1">Conjuntos</button>
+        <button class="btn btn-outline-primary mx-1">Pantalones</button>
+        <button class="btn btn-outline-primary mx-1">Polos</button>
+        <button class="btn btn-outline-primary mx-1">Vestidos</button>
+        <button class="btn btn-outline-primary mx-1">Importaciones</button>
+      </div>
+
+      <!-- GRID donde se inyectan los productos desde Firestore -->
+      <div class="gallery">
+        <div id="productos-grid" class="grid-productos row row-cols-1 row-cols-md-3 g-4">
+          <!-- cards renderizadas por cliente -->
+          <div class="col text-center">
+            <p>Cargando productos…</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Botones flotantes -->
+    <div class="social-float">
+      <a href="https://www.facebook.com/p/Perlys-Moda-100064165537001/?locale=uk_UA" target="_blank" class="facebook">
+        <i class="fa-brands fa-facebook"></i>
+      </a>
+      <a href="https://instagram.com" target="_blank" class="instagram">
+        <i class="fa-brands fa-instagram"></i>
+      </a>
+      <a href="https://wa.me/51940042294" target="_blank" class="whatsapp">
+        <i class="fa-brands fa-whatsapp"></i>
+      </a>
+      <a href="https://www.tiktok.com/@modaperlys" target="_blank" class="tiktok">
+        <i class="fa-brands fa-tiktok"></i>
+      </a>
+    </div>
+
+   <script type="module" is:inline>
+  import { supabase } from '../lib/supabase.js';
+
+  const grid = document.getElementById('productos-grid');
+
+  // agregamos contenedores para filtros en el DOM (si no existen)
+  const tabsContainer = document.querySelector('.tabs');
+  const filtrosContainer = document.createElement('div');
+  filtrosContainer.className = 'mb-3 d-flex gap-2 justify-content-center';
+  filtrosContainer.innerHTML = `
+    <select id="filtro-categoria" class="form-select form-select-sm" style="width:auto;">
+      <option value="">Todas las categorías</option>
+    </select>
+    <select id="filtro-talla" class="form-select form-select-sm" style="width:auto;">
+      <option value="">Todas las tallas</option>
+    </select>
+    <select id="filtro-color" class="form-select form-select-sm" style="width:auto;">
+      <option value="">Todos los colores</option>
+    </select>
+    <button id="filtro-reset" class="btn btn-sm btn-outline-secondary">Limpiar filtros</button>
+  `;
+  tabsContainer?.after(filtrosContainer);
+
+  const selectCategoria = document.getElementById('filtro-categoria');
+  const selectTalla = document.getElementById('filtro-talla');
+  const selectColor = document.getElementById('filtro-color');
+  const btnReset = document.getElementById('filtro-reset');
+
+  let allProducts = []; // cache local
+
+  function formatPrice(v) {
+    return Number(v ?? 0).toFixed(2);
+  }
+
+  function createCard(row) {
+    const id = row.id;
+    const nombre = row.nombre || 'Sin nombre';
+    const descripcion = row.descripcion || '';
+    const tallas = Array.isArray(row.tallas) ? row.tallas.join(', ') : (row.tallas ?? '');
+    const colores = Array.isArray(row.colores) ? row.colores.join(', ') : (row.colores ?? '');
+    const precio = row.precio ?? 0;
+    const imagen = row.imagen || '/img/placeholder.png';
+    const categoria = row.categoria || '';
+    const stock = row.stock ?? 0;
+
+    const col = document.createElement('div');
+    col.className = 'card col';
+
+    col.innerHTML = `
+      <div class="card h-100">
+        <img src="${imagen}" class="card-img-top" alt="${nombre}" style="object-fit:cover; height:220px;" />
+        <div class="card-body d-flex flex-column">
+          <h5 class="card-title">${nombre}</h5>
+          <p class="card-text small text-muted">${descripcion ? (descripcion.substring(0,120)+'...') : ''}</p>
+          <p class="card-text small mb-1">${categoria} · ${tallas} · ${colores}</p>
+          <div class="d-flex justify-content-between align-items-center mt-3">
+            <strong>S/ ${formatPrice(precio)}</strong>
+            <div>
+              <button class="btn btn-sm btn-outline-secondary me-1" data-id="${id}" data-action="ver">Ver</button>
+              <button class="btn btn-sm btn-primary" data-id="${id}" data-action="add" ${stock <= 0 ? 'disabled' : ''}>
+                ${stock > 0 ? 'Añadir al carrito' : 'Agotado'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const addBtn = col.querySelector('button[data-action="add"]');
+    addBtn?.addEventListener('click', async () => {
+      // Consulta stock en tiempo real antes de añadir
+      const { data: p, error } = await supabase
+        .from('productos')
+        .select('stock')
+        .eq('id', id)
+        .single();
+
+      if (error) {
+        console.error('Error consultando stock:', error);
+        alert('No se pudo comprobar el stock. Intenta de nuevo.');
+        return;
+      }
+
+      if (!p || p.stock <= 0) {
+        alert('Lo siento — este producto ya no tiene stock.');
+        return;
+      }
+
+      const cart = window.__PERLYS_CART;
+      if (!cart) {
+        alert('Carrito no inicializado.');
+        return;
+      }
+
+      cart.add({
+        id,
+        title: nombre,
+        price: precio,
+        image: imagen,
+        qty: 1
+      });
+    });
+
+    const verBtn = col.querySelector('button[data-action="ver"]');
+    verBtn?.addEventListener('click', () => {
+      location.href = `/producto/${id}`;
+    });
+
+    return col;
+  }
+
+  function renderAll(rows) {
+    grid.innerHTML = '';
+    if (!rows || !rows.length) {
+      grid.innerHTML = '<div class="col"><p>No hay productos.</p></div>';
+      return;
+    }
+    rows.forEach(row => {
+      grid.appendChild(createCard(row));
+    });
+  }
+
+  // llena selects de filtros a partir de allProducts
+  function populateFilters() {
+    // categorias
+    const categorias = Array.from(new Set(allProducts.map(r => r.categoria).filter(Boolean))).sort();
+    selectCategoria.innerHTML = '<option value="">Todas las categorías</option>' + categorias.map(c => `<option value="${c}">${c}</option>`).join('');
+
+    // tallas (todas las tallas planas, sin duplicados)
+    const tallasSet = new Set();
+    allProducts.forEach(r => {
+      if (Array.isArray(r.tallas)) r.tallas.forEach(t => tallasSet.add(t));
+    });
+    const tallas = Array.from(tallasSet).sort();
+    selectTalla.innerHTML = '<option value="">Todas las tallas</option>' + tallas.map(t => `<option value="${t}">${t}</option>`).join('');
+
+    // colores
+    const coloresSet = new Set();
+    allProducts.forEach(r => {
+      if (Array.isArray(r.colores)) r.colores.forEach(c => coloresSet.add(c));
+    });
+    const colores = Array.from(coloresSet).sort();
+    selectColor.innerHTML = '<option value="">Todos los colores</option>' + colores.map(c => `<option value="${c}">${c}</option>`).join('');
+  }
+
+  function applyFilters() {
+    const cat = selectCategoria.value;
+    const talla = selectTalla.value;
+    const color = selectColor.value;
+
+    let filtered = allProducts.slice();
+
+    if (cat) filtered = filtered.filter(r => r.categoria === cat);
+    if (talla) filtered = filtered.filter(r => Array.isArray(r.tallas) && r.tallas.includes(talla));
+    if (color) filtered = filtered.filter(r => Array.isArray(r.colores) && r.colores.includes(color));
+
+    renderAll(filtered);
+  }
+
+  btnReset.addEventListener('click', () => {
+    selectCategoria.value = '';
+    selectTalla.value = '';
+    selectColor.value = '';
+    renderAll(allProducts);
+  });
+
+  selectCategoria.addEventListener('change', applyFilters);
+  selectTalla.addEventListener('change', applyFilters);
+  selectColor.addEventListener('change', applyFilters);
+
+  // cargar productos
+  async function loadProducts() {
+    const { data, error } = await supabase
+      .from('productos')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Supabase error:', error);
+      grid.innerHTML = '<div class="col"><p>Error cargando productos.</p></div>';
+      return;
+    }
+
+    allProducts = data || [];
+    populateFilters();
+    renderAll(allProducts);
+  }
+
+  loadProducts();
+
+  // realtime: refresca lista cuando tabla cambia
+  const channel = supabase
+    .channel('productos-changes')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, () => {
+      loadProducts();
+    })
+    .subscribe();
+</script>
+
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+  </main>
+
+  <style>
+    @import '../styles/productos.css';
+  </style>
+
+  <Footer />
+</Layout>

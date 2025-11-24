@@ -1,3 +1,11 @@
-import Cart from "../lib/Cart.js";
+import Cart from '../lib/Cart.js';
 
-window.__PERLYS_CART = new Cart({ userId: null });
+const cartInstance = new Cart();
+
+// Hace el carrito accesible globalmente en el navegador
+window.__PERLYS_CART = cartInstance;
+
+// Evento para avisar que el carrito está listo
+window.dispatchEvent(
+  new CustomEvent('perlys:cart:ready', { detail: { cart: cartInstance } })
+);

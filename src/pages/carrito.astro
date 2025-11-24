@@ -1,42 +1,17 @@
 ---
 import Layout from "../layouts/Layout.astro";
-const cart = "browser-only";
+import "../styles/estilos.css";
+import Footer from "../components/footer.astro";
+import CarritoComponent from "../components/Carrito.jsx"; // Importamos React, renombrado para evitar conflictos
 ---
 
 <Layout>
+<main style="padding-top: 70px; padding-bottom: 50px; min-height: 80vh;"></main>
   <h1>Tu Carrito</h1>
 
-  <div id="page-cart"></div>
+  <!-- Montamos el componente React -->
+  <CarritoComponent client:only="react" />
+</main>
+  <Footer />
 
-  <script type="module">
-    const div = document.getElementById("page-cart");
-    const cart = window.__PERLYS_CART;
-
-    if (!cart) {
-      div.innerHTML = "<p>Error cargando carrito.</p>";
-    } else {
-      const items = cart.list();
-
-      if (items.length === 0) {
-        div.innerHTML = "<p>Tu carrito está vacío.</p>";
-      } else {
-        div.innerHTML = `
-          <h2>Productos</h2>
-          ${items.map(i => `
-            <div>
-              <b>${i.title}</b> - ${i.size ?? ''} ${i.color ?? ''}
-              <br>
-              Cantidad: ${i.qty}
-              <br>
-              Precio: S/ ${(i.price * i.qty).toFixed(2)}
-            </div>
-            <hr>
-          `).join("")}
-          <h3>Total: S/ ${cart.totalPrice().toFixed(2)}</h3>
-
-          <a class="btn btn-success" href="/checkout">Finalizar compra</a>
-        `;
-      }
-    }
-  </script>
 </Layout>

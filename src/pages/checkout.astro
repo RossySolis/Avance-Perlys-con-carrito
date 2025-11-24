@@ -1,16 +1,13 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { supabase } from '../lib/supabase.js';
 ---
 
 <Layout>
   <h1>Finalizar Compra</h1>
-
   <div id="checkout-page"></div>
 
   <script type="module">
-    import { createClient } from "https://esm.sh/@supabase/supabase-js";
-
-    // Cargar carrito
     const cart = window.__PERLYS_CART;
     const div = document.getElementById("checkout-page");
 
@@ -19,114 +16,66 @@ import Layout from "../layouts/Layout.astro";
       return;
     }
 
-    // Inicializar Supabase
-    const SUPABASE_URL = import.meta.env.PUBLIC_SUPABASE_URL;
-    const SUPABASE_KEY = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
-
-    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
-
-    async function loadUser() {
-      const { data, error } = await supabase.auth.getUser();
-      if (error || !data?.user) {
-        div.innerHTML = `
-          <p>Debes iniciar sesión para continuar.</p>
-          <a href="/login" class="btn btn-primary">Iniciar sesión</a>
-        `;
-        return null;
-      }
-      return data.user;
-    }
-
-    async function loadCliente(uid) {
-      const { data, error } = await supabase
-        .from("clientes")
-        .select("*")
-        .eq("uid", uid)
-        .single();
-
-      if (!data) {
-        div.innerHTML = `
-          <p>No encontramos tus datos como cliente.</p>
-          <a href="/registro" class="btn btn-primary">Registrarme</a>
-        `;
-        return null;
-      }
-
-      return data;
-    }
-
-    async function crearOrden(user, cliente) {
-      const items = cart.list();
-      const total = cart.totalPrice();
-
-      const { data, error } = await supabase
-        .from("ordenes")
-        .insert([
-          {
-            uid: user.id,
-            cliente_id: cliente.id,
-            items: items,
-            total: total,
-            estado: "pendiente",
-            fecha: new Date().toISOString()
-          }
-        ])
-        .select()
-        .single();
-
-      if (error) {
-        console.error(error);
-        alert("Error creando la orden.");
-        return;
-      }
-
-      // Limpia carrito
-      cart.clear();
-
-      // Redirigir a página de confirmación
-      location.href = `/orden/${data.id}`;
-    }
-
     async function main() {
       div.innerHTML = "<p>Cargando...</p>";
 
-      const user = await loadUser();
-      if (!user) return;
+      const { data: userData } = await supabase.auth.getUser();
+      const user = userData?.user;
+      if (!user) {
+        div.innerHTML = `<p>Debes iniciar sesión.</p><a href="/ini_sesion">Iniciar sesión</a>`;
+        return;
+      }
 
-      const cliente = await loadCliente(user.id);
-      if (!cliente) return;
+      // Obtener cliente
+      const { data: cliente } = await supabase
+        .from('clientes')
+        .select('*')
+        .eq('auth_uid', user.id) // asegúrate de tener columna auth_uid en clientes
+        .single();
+
+      if (!cliente) {
+        div.innerHTML = `<p>No encontramos tus datos como cliente.</p><a href="/new_user">Registrarme</a>`;
+        return;
+      }
 
       const items = cart.list();
+      const total = cart.totalPrice();
 
+      // Renderizar resumen
       div.innerHTML = `
         <h2>Resumen de compra</h2>
-        
-        <div class="card p-3">
-          ${items
-            .map(
-              (i) => `
-            <div>
-              <strong>${i.title}</strong> (${i.size ?? ""} ${i.color ?? ""})  
-              <br>
-              Cantidad: ${i.qty}  
-              <br>
-              Subtotal: S/ ${(i.qty * i.price).toFixed(2)}
-              <hr>
-            </div>
-          `
-            )
-            .join("")}
-
-          <h3>Total: S/ ${cart.totalPrice().toFixed(2)}</h3>
-
-          <button id="btn-finalizar" class="btn btn-success w-100 mt-3">
-            Confirmar compra
-          </button>
-        </div>
+        ${items.map(i => `<div>
+          <b>${i.title}</b> (${i.size ?? ""} ${i.color ?? ""})<br>
+          Cantidad: ${i.qty}<br>
+          Subtotal: S/ ${(i.qty * i.price).toFixed(2)}
+        </div><hr>`).join('')}
+        <h3>Total: S/ ${total.toFixed(2)}</h3>
+        <button id="btn-finalizar" class="btn btn-success w-100 mt-3">Confirmar compra</button>
       `;
 
-      document.getElementById("btn-finalizar").onclick = () =>
-        crearOrden(user, cliente);
+      // Confirmar compra
+      document.getElementById("btn-finalizar").onclick = async () => {
+        const { data: pedido, error } = await supabase
+          .from('pedidos')
+          .insert([{ cliente_id: cliente.id, total: total, estado: 'Pendiente', fecha: new Date().toISOString() }])
+          .select()
+          .single();
+
+        if (error) { console.error(error); alert("Error creando la orden."); return; }
+
+        // Insertar detalle
+        const detalle = items.map(i => ({
+          pedido_id: pedido.id,
+          producto_id: i.id,
+          cantidad: i.qty,
+          precio_unitario: i.price
+        }));
+
+        await supabase.from('pedido_detalle').insert(detalle);
+
+        cart.clear();
+        location.href = `/orden/${pedido.id}`;
+      };
     }
 
     main();
